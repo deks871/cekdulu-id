@@ -6,6 +6,7 @@ export type ScamCategory =
   | "otp"
   | "financial"
   | "malware"
+  | "investment_scam"
   | "identity_claim"
   | "unsolicited_contact"
   | "verification_request"
@@ -111,6 +112,20 @@ export const COMBO_RULES: ComboRule[] = [
     reason: "Kontak tidak diminta yang menggabungkan klaim identitas dan pengumpulan informasi. Ini merupakan pola klasikal yang sangat umum ditemukan pada penipuan berbasis rekayasa sosial.",
   },
   {
+    id: "investment_urgency",
+    categories: ["investment_scam", "urgency"],
+    bonusScore: 25,
+    reason:
+      "Modus investasi bodong: tawaran investasi/grup VIP kripto disertai tekanan urgensi atau kelangkaan",
+  },
+  {
+    id: "investment_action",
+    categories: ["investment_scam", "action"],
+    bonusScore: 20,
+    reason:
+      "Modus investasi bodong: tawaran investasi/trading disertai ajakan tindakan segera",
+  },
+  {
     id: "full_combo",
     categories: ["impersonation", "urgency", "action", "financial"],
     bonusScore: 40,
@@ -201,9 +216,9 @@ export const SCAM_CATEGORIES: Record<ScamCategory, CategoryConfig> = {
       },
       {
         pattern:
-          /\b(batas\s*waktu|deadline|expired?|kadaluarsa|berakhir\s*(hari\s*ini|segera)|tidak\s*berlaku\s*lagi)\b/gi,
-        label: "Peringatan batas waktu atau kedaluwarsa",
-        score: 12,
+          /\b(batas\s*waktu|deadline|expired?|kadaluarsa|berakhir\s*(hari\s*ini|segera)|tidak\s*berlaku\s*lagi|pendaftaran\s*(akan\s*)?ditutup|ditutup\s*selamanya|slot\s*terbatas|kuota\s*terbatas)\b/gi,
+        label: "Peringatan batas waktu, kuota terbatas, atau penutupan pendaftaran",
+        score: 14,
       },
       {
         pattern:
@@ -258,9 +273,15 @@ export const SCAM_CATEGORIES: Record<ScamCategory, CategoryConfig> = {
       },
       {
         pattern:
-          /\b(transfer|kirim(kan)?\s*uang|bayar(kan)?|lakukan\s*pembayaran|kirim\s*ke\s*rekening)\b/gi,
-        label: "Instruksi transfer atau pembayaran",
+          /(?:\b(?:tolong|mohon|segera|harap|wajib|silakan|silahkan|harus|minta)\s+(?:di)?(?:transfer|trf|tf|kirim(?:kan)?\s*uang|bayar(?:kan)?|lakukan\s*pembayaran)\b|(?<!\b(?:udah|sudah|telah|barusan|baru\s+saja|baru\s+aja|lunas|berhasil)\s+)\b(?:transfer|trf)\s+(?:biaya|denda|pajak|admin|uang\s*muka|dp|sebesar|ke\s*rekening)\b|\b(?:kirim(?:kan)?\s*(?:uang\s*)?ke\s*rekening|lakukan\s*pembayaran|wajib\s*bayar|bayar\s*(?:biaya|denda|pajak|admin))\b)/gi,
+        label: "Instruksi atau permintaan transfer/pembayaran",
         score: 20,
+      },
+      {
+        pattern:
+          /\b(gabung\s*grup|join\s*grup|join\s*group|masuk\s*grup|daftar\s*sekarang)\b/gi,
+        label: "Ajakan segera bergabung ke grup atau mendaftar",
+        score: 14,
       },
       {
         pattern:
@@ -469,6 +490,46 @@ export const SCAM_CATEGORIES: Record<ScamCategory, CategoryConfig> = {
           /\b(pajak\s*hadiah|pajak\s*pemenang|bea\s*cukai|bea\s*masuk)\b.{0,30}(bayar|transfer|lunasi)/gi,
         label: "Klaim pajak hadiah atau bea cukai palsu",
         score: 25,
+      },
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // INVESTMENT SCAM — Investasi bodong, trading palsu, & grup VIP kripto/saham
+  // -------------------------------------------------------------------------
+  investment_scam: {
+    baseScore: 25,
+    maxScore: 40,
+    patterns: [
+      {
+        pattern:
+          /\b(grup\s*vip|group\s*vip|vip\s*group|komunitas\s*vip|channel\s*vip|kelas\s*vip)\b/gi,
+        label: "Ajakan bergabung ke grup VIP eksklusif yang sering dipakai modus investasi bodong",
+        score: 20,
+      },
+      {
+        pattern:
+          /\b(investasi\s*(kripto|crypto|saham|forex|trading|emas|bodong)|trading\s*(kripto|crypto|forex|saham)|kripto|crypto)\b/gi,
+        label: "Penawaran investasi atau trading kripto/saham berisiko",
+        score: 20,
+      },
+      {
+        pattern:
+          /\b(profit\s*(pasti|tetap|harian|mingguan|tinggi|\d+%)|cuan\s*(harian|pasti|cepat|kilat|besar)|bagi\s*hasil\s*tetap|passive\s*income\s*pasti)\b/gi,
+        label: "Janji profit pasti, cuan harian, atau bagi hasil tetap tidak wajar",
+        score: 25,
+      },
+      {
+        pattern:
+          /\b(titip\s*dana|kelola\s*dana|jasa\s*trading|mentor\s*trading|sinyal\s*vip|signal\s*trading)\b/gi,
+        label: "Modus titip dana atau mentor/sinyal trading palsu",
+        score: 25,
+      },
+      {
+        pattern:
+          /\b(slot\s*terbatas|kuota\s*terbatas|pendaftaran\s*(akan\s*)?ditutup|ditutup\s*selamanya)\b/gi,
+        label: "Tekanan kelangkaan slot atau penutupan pendaftaran investasi",
+        score: 18,
       },
     ],
   },

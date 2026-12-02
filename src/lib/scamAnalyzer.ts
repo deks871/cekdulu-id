@@ -5,16 +5,13 @@ import {
 } from "@/data/scamPatterns";
 import { detectBehavioralPatterns } from "./behavioralAnalyzer";
 import { evaluateWithGemini } from "./gemini";
+import { classifyRiskScore, type RiskLabel } from "./utils";
 
 // ---------------------------------------------------------------------------
 // TYPES
 // ---------------------------------------------------------------------------
 
-export type RiskLabel =
-  | "RELATIF AMAN"
-  | "PERLU DIWASPADAI"
-  | "RISIKO TINGGI"
-  | "KEMUNGKINAN PENIPUAN";
+export type { RiskLabel };
 
 export type ConfidenceScore = "Tinggi" | "Sedang" | "Rendah";
 
@@ -38,7 +35,13 @@ export interface AnalysisResult {
   normalizedText?: string;                         
   aiReasoning?: string[];
   aiIndicators?: string[];
-  debug?: any;
+  debug?: {
+    layer1Score: number;
+    layer2Score: number;
+    baseScore: number;
+    aiScore: number;
+    scoreDiff: number;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -66,10 +69,7 @@ function countMatches(pattern: RegExp, text: string): number {
 }
 
 function getLabel(score: number): RiskLabel {
-  if (score < 25) return "RELATIF AMAN";
-  if (score < 50) return "PERLU DIWASPADAI";
-  if (score < 75) return "RISIKO TINGGI";
-  return "KEMUNGKINAN PENIPUAN";
+  return classifyRiskScore(score).label;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -80,7 +80,10 @@ function clamp(value: number, min: number, max: number): number {
 // CORE ANALYZER
 // ---------------------------------------------------------------------------
 
-export async function analyzeScam(rawText: string): Promise<AnalysisResult> {
+export async function analyzeScam(
+  rawText: string,
+  options: { skipAi?: boolean } = {}
+): Promise<AnalysisResult> {
   const emptyResult = buildEmptyResult(rawText ?? "");
   if (!rawText || typeof rawText !== "string") return emptyResult;
 
@@ -166,35 +169,43 @@ export async function analyzeScam(rawText: string): Promise<AnalysisResult> {
   let aiIndicators: string[] | undefined = undefined;
   let aiScoreResult = 0;
 
-  try {
-    const aiResult = await evaluateWithGemini(rawText);
-    
-    if (aiResult) {
-      aiReasoning = aiResult.reasoning;
-      aiIndicators = aiResult.indicators;
-      aiScoreResult = aiResult.risk_score;
+  if (!options.skipAi) {
+    try {
+      const aiResult = await evaluateWithGemini(rawText);
 
-      // Gemini slightly adjusts the score (20% weight), Base logic maintains 80% weight
-      finalScore = clamp(Math.round((baseScore * 0.8) + (aiResult.risk_score * 0.2)), 0, 100);
+      if (aiResult) {
+        aiReasoning = aiResult.reasoning;
+        aiIndicators = aiResult.indicators;
+        aiScoreResult = aiResult.risk_score;
 
-      // Determine confidence based on engine agreement and OCR/text length
-      const scoreDiff = Math.abs(baseScore - aiResult.risk_score);
-      if (textLength < 30) {
-        confidence = "Rendah"; // Too short to be highly confident
-      } else if (scoreDiff <= 20) {
-        confidence = "Tinggi"; // AI and Base logic strongly agree
-      } else if (scoreDiff > 40) {
-        confidence = "Rendah"; // Massive disagreement
+        // Gemini slightly adjusts the score (20% weight), Base logic maintains 80% weight
+        finalScore = clamp(
+          Math.round(baseScore * 0.8 + aiResult.risk_score * 0.2),
+          0,
+          100
+        );
+
+        // Determine confidence based on engine agreement and OCR/text length
+        const scoreDiff = Math.abs(baseScore - aiResult.risk_score);
+        if (textLength < 30) {
+          confidence = "Rendah"; // Too short to be highly confident
+        } else if (scoreDiff <= 20) {
+          confidence = "Tinggi"; // AI and Base logic strongly agree
+        } else if (scoreDiff > 40) {
+          confidence = "Rendah"; // Massive disagreement
+        } else {
+          confidence = "Sedang";
+        }
       } else {
-        confidence = "Sedang";
+        // AI unavailable
+        confidence = textLength < 50 ? "Rendah" : "Sedang";
       }
-    } else {
-      // AI unavailable
-      confidence = textLength < 50 ? "Rendah" : "Sedang";
+    } catch (e) {
+      console.error("Layer 3 Analysis failed, falling back to L1+L2", e);
+      confidence = "Rendah";
     }
-  } catch (e) {
-    console.error("Layer 3 Analysis failed, falling back to L1+L2", e);
-    confidence = "Rendah";
+  } else {
+    confidence = textLength < 50 ? "Rendah" : "Sedang";
   }
 
   // Deduplicate all reasons
@@ -283,6 +294,7 @@ function buildEmptyResult(rawText: string): AnalysisResult {
       otp: { ...emptyCategory },
       financial: { ...emptyCategory },
       malware: { ...emptyCategory },
+      investment_scam: { ...emptyCategory },
       identity_claim: { ...emptyCategory },
       unsolicited_contact: { ...emptyCategory },
       verification_request: { ...emptyCategory },

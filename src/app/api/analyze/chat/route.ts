@@ -1,33 +1,17 @@
 import { NextResponse } from "next/server";
 import { analyzeScam } from "@/lib/scamAnalyzer";
+import { createRateLimiter } from "@/lib/rateLimit";
 
-const RATE_LIMIT_WINDOW = 60 * 1000;
-const MAX_REQUESTS = 10;
-const ipMap = new Map<string, { count: number; startTime: number }>();
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const record = ipMap.get(ip);
-  if (!record) {
-    ipMap.set(ip, { count: 1, startTime: now });
-    return true;
-  }
-  if (now - record.startTime > RATE_LIMIT_WINDOW) {
-    ipMap.set(ip, { count: 1, startTime: now });
-    return true;
-  }
-  if (record.count >= MAX_REQUESTS) {
-    return false;
-  }
-  record.count++;
-  return true;
-}
+const checkRateLimit = createRateLimiter(60 * 1000, 10);
 
 export async function POST(req: Request) {
   try {
     const ip = req.headers.get("x-forwarded-for") || "unknown";
     if (!checkRateLimit(ip)) {
-      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+      return NextResponse.json(
+        { error: "Terlalu banyak permintaan. Silakan tunggu 1 menit sebelum mencoba lagi." },
+        { status: 429 }
+      );
     }
 
     const contentLength = req.headers.get("content-length");

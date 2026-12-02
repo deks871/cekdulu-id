@@ -16,10 +16,18 @@ const PIPELINE_STEPS = [
   "Menyiapkan laporan investigasi..."
 ];
 
+interface ChatAnalysisResponse {
+  score: number;
+  category?: string;
+  analysis?: string;
+  details?: string[];
+  isMock?: boolean;
+}
+
 export default function ChatAnalyzer() {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<ChatAnalysisResponse | null>(null);
   const [error, setError] = useState("");
   const [pipelineFinished, setPipelineFinished] = useState(false);
 
@@ -55,8 +63,8 @@ export default function ChatAnalyzer() {
           body: JSON.stringify({ text }),
           signal: controller.signal
         });
-      } catch (err: any) {
-        if (err.name === 'AbortError') {
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') {
           throw new Error("Koneksi timeout. Server membutuhkan waktu terlalu lama untuk merespons.");
         }
         throw err;
@@ -69,7 +77,7 @@ export default function ChatAnalyzer() {
       let data;
       try {
         data = await res.json();
-      } catch (e) {
+      } catch {
         throw new Error("Format respons tidak valid dari server. Coba lagi beberapa saat.");
       }
       
@@ -80,9 +88,10 @@ export default function ChatAnalyzer() {
       console.log("[CHAT] ✅ Analisis scam selesai dan berhasil diproses.");
       
       setResult(data);
-    } catch (err: any) {
-      console.error("[CHAT] ❌ Error:", err.message);
-      setError(err.message);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat menganalisis chat.";
+      console.error("[CHAT] ❌ Error:", msg);
+      setError(msg);
       setPipelineFinished(true); // Skip animation if error
     } finally {
       setLoading(false);

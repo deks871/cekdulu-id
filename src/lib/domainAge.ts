@@ -1,5 +1,6 @@
 // src/lib/domainAge.ts
 // Utility untuk mengecek umur domain via RDAP (free, no API key needed)
+import { parseDomainInfo } from "./domainUtils";
 
 export interface DomainAgeResult {
   domain: string;
@@ -13,16 +14,11 @@ export interface DomainAgeResult {
 }
 
 /**
- * Ekstrak hostname bersih dari URL
+ * Ekstrak registrable root domain (eTLD+1) bersih dari URL
  */
 export function extractDomain(url: string): string {
-  try {
-    const parsed = new URL(url.startsWith("http") ? url : `https://${url}`);
-    // Hapus www. prefix
-    return parsed.hostname.replace(/^www\./, "");
-  } catch {
-    return url.replace(/^(https?:\/\/)?(www\.)?/, "").split("/")[0];
-  }
+  const info = parseDomainInfo(url);
+  return info.registrableDomain || info.hostname;
 }
 
 /**
@@ -52,18 +48,13 @@ function formatAgeLabel(days: number): string {
 
 /**
  * Cek umur domain menggunakan RDAP (Registration Data Access Protocol)
- * RDAP adalah standar ICANN yang gratis, menggantikan WHOIS lama.
- * Tidak perlu API key.
- *
- * Fallback chain:
- * 1. rdap.org (aggregator utama)
- * 2. IANA bootstrap RDAP
+ * Menggunakan registrableDomain (eTLD+1) agar subdomain & multi-part TLD seperti .co.id akurat.
  */
 export async function checkDomainAge(url: string): Promise<DomainAgeResult> {
-  const domain = extractDomain(url);
+  const domainInfo = parseDomainInfo(url);
+  const domain = domainInfo.registrableDomain || domainInfo.hostname;
 
-  // Tidak perlu cek untuk IP address
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(domain)) {
+  if (domainInfo.isIp || /^\d{1,3}(\.\d{1,3}){3}$/.test(domain)) {
     return {
       domain,
       createdAt: null,
@@ -76,9 +67,21 @@ export async function checkDomainAge(url: string): Promise<DomainAgeResult> {
     };
   }
 
+  if (!domain) {
+    return {
+      domain: "",
+      createdAt: null,
+      ageInDays: null,
+      ageLabel: "Tidak diketahui",
+      riskLevel: "none",
+      riskScore: 0,
+      reason: "Nama domain tidak dapat diekstrak.",
+      source: "error",
+    };
+  }
+
   try {
-    // Gunakan rdap.org sebagai proxy RDAP (support semua TLD)
-    const rdapUrl = `https://rdap.org/domain/${domain}`;
+    const rdapUrl = `https://rdap.org/domain/${encodeURIComponent(domain)}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
 
@@ -94,22 +97,17 @@ export async function checkDomainAge(url: string): Promise<DomainAgeResult> {
 
     const data = await res.json();
 
-    // Parse tanggal registrasi dari events RDAP
     const events: Array<{ eventAction: string; eventDate: string }> =
       data.events ?? [];
 
-    const registrationEvent = events.find(
-      (e) =>
-        e.eventAction === "registration" ||
-        e.eventAction === "last changed" // beberapa registrar pakai ini untuk creation
-    );
-
-    // Prioritaskan "registration" event
     const creationEvent = events.find(
       (e) => e.eventAction === "registration"
     );
+    const fallbackEvent = events.find(
+      (e) => e.eventAction === "last changed"
+    );
 
-    const eventToUse = creationEvent ?? registrationEvent;
+    const eventToUse = creationEvent ?? fallbackEvent;
 
     if (!eventToUse?.eventDate) {
       return {
@@ -127,7 +125,6 @@ export async function checkDomainAge(url: string): Promise<DomainAgeResult> {
     const ageInDays = daysBetween(eventToUse.eventDate);
     const ageLabel = formatAgeLabel(ageInDays);
 
-    // Tentukan skor risiko berdasarkan umur
     let riskLevel: "none" | "medium" | "high" = "none";
     let riskScore = 0;
     let reason = "";
@@ -161,11 +158,9 @@ export async function checkDomainAge(url: string): Promise<DomainAgeResult> {
       source: "rdap",
     };
   } catch (err) {
-    // Jika RDAP gagal (domain private WHOIS, timeout, dll)
     const errorMessage =
       err instanceof Error ? err.message : "Unknown error";
 
-    // Jangan anggap error sebagai risiko — return neutral
     return {
       domain,
       createdAt: null,

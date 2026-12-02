@@ -30,11 +30,47 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
   const intents = new Set<string>();
 
   // ---------------------------------------------------------
+  // CONTEXT: Urgency / Scarcity & Casual Past Transfer Check
+  // ---------------------------------------------------------
+  const hasUrgency =
+    /\b(segera|sekarang|hari ini|terbatas|hangus|diblokir|kadaluarsa|sebelum|batas waktu|cepat|ditutup|selamanya|slot terbatas|kuota terbatas)\b/.test(
+      text
+    );
+
+  const hasPastTransferConfirmation =
+    /\b(udah|sudah|telah|barusan|baru\s*(saja|aja)|lunas|berhasil)\s+(di)?(transfer|trf|tf|bayar|kirim)\b/.test(
+      text
+    );
+  const hasImperativeTransferRequest =
+    /\b(tolong|mohon|segera|harap|wajib|silakan|silahkan|harus|minta)\s+(di)?(transfer|trf|tf|bayar|kirim)\b/.test(
+      text
+    );
+  const hasSuspiciousLinkOrAccount =
+    /(https?:\/\/|www\.|bit\.ly|s\.id|\bke\s+rekening\b|\bno\.?\s*rek\b|\bnomor\s+rekening\b|\bbiaya\s*(admin|denda|pajak)\b)/.test(
+      text
+    );
+
+  const isCasualPastTransfer =
+    hasPastTransferConfirmation &&
+    !hasImperativeTransferRequest &&
+    !hasSuspiciousLinkOrAccount &&
+    !hasUrgency;
+
+  // ---------------------------------------------------------
   // CONCEPT: Reward Pattern (Benefit Claim + Selection Claim)
   // ---------------------------------------------------------
-  const hasBenefit = /(hadiah|bonus|keuntungan|uang|saldo|rp|gratis|undian|giveaway|promo|diskon)/.test(text);
-  const hasSelection = /(terpilih|khusus|pemenang|eksklusif|spesial|selamat|dipilih|menang)/.test(text);
-  
+  const hasExplicitReward =
+    /\b(hadiah|bonus|keuntungan|gratis|undian|giveaway|promo|diskon|profit|cuan)\b/.test(
+      text
+    );
+  const hasMoneyMention = /\b(uang|saldo|rp)\b/.test(text);
+  const hasBenefit =
+    hasExplicitReward || (hasMoneyMention && !isCasualPastTransfer);
+  const hasSelection =
+    /\b(terpilih|khusus|pemenang|eksklusif|spesial|selamat|dipilih|menang)\b/.test(
+      text
+    );
+
   if (hasBenefit && hasSelection) {
     intents.add("RewardPattern");
     baseScore += 10;
@@ -45,9 +81,25 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
   }
 
   // ---------------------------------------------------------
+  // CONCEPT: Investment / VIP Group Pattern
+  // ---------------------------------------------------------
+  const hasInvestmentClaim =
+    /\b(vip|investasi|kripto|crypto|trading|profit|cuan|titip dana|mentor trading|bagi hasil|saham|forex)\b/.test(
+      text
+    );
+  if (hasInvestmentClaim) {
+    intents.add("InvestmentPattern");
+    baseScore += 15;
+    patterns.push("Penawaran Investasi / Grup VIP Berisiko");
+  }
+
+  // ---------------------------------------------------------
   // CONCEPT: Authority Pattern (Borrowed Credibility)
   // ---------------------------------------------------------
-  const hasAuthority = /(raffi ahmad|nagita|baim wong|bank|pajak|bea cukai|polisi|kominfo|customer service|cs|admin resmi|whatsapp resmi|shopee|tokopedia|gojek|dana|ovo|tiktok resmi)/.test(text);
+  const hasAuthority =
+    /\b(raffi ahmad|nagita|baim wong|bank|pajak|bea cukai|polisi|kepolisian|kominfo|komdigi|customer service|cs|admin resmi|whatsapp resmi|shopee|tokopedia|gojek|dana|ovo|tiktok resmi|telkomsel)\b/.test(
+      text
+    );
   if (hasAuthority) {
     intents.add("AuthorityPattern");
     baseScore += 10;
@@ -57,17 +109,27 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
   // ---------------------------------------------------------
   // CONCEPT: Action Pattern (Driving user behavior)
   // ---------------------------------------------------------
-  const hasAction = /(klik|hubungi|transfer|balas|kirim|kunjungi|tautan|link|buka|login|verifikasi|masuk ke|bantu|klaim)/.test(text);
-  if (hasAction) {
+  const hasGroupJoinOrClick =
+    /\b(gabung|join|klik|tautan|link|kunjungi|daftar|masuk ke)\b/.test(text);
+  const hasGeneralAction =
+    hasGroupJoinOrClick ||
+    /\b(hubungi|balas|buka|login|verifikasi|bantu|klaim|kirimkan)\b/.test(text);
+  const hasTransferAction =
+    /\b(transfer|trf|bayar|kirim)\b/.test(text) && !isCasualPastTransfer;
+
+  if (hasGeneralAction || hasTransferAction) {
     intents.add("ActionPattern");
     baseScore += 10;
-    patterns.push("Mendesak Tindakan (Klik/Hubungi/Transfer)");
+    patterns.push("Mendesak Tindakan (Klik/Hubungi/Gabung/Transfer)");
   }
 
   // ---------------------------------------------------------
   // CONCEPT: Information Gathering Pattern (Extraction intent)
   // ---------------------------------------------------------
-  const hasInfoReq = /(ktp|pin|password|sandi|otp|kode|data diri|rekening|akun|verifikasi data|nomor kartu|cvv)/.test(text);
+  const hasInfoReq =
+    /\b(ktp|pin|password|sandi|otp|kode|data diri|rekening|akun|verifikasi data|nomor kartu|cvv)\b/.test(
+      text
+    );
   if (hasInfoReq) {
     intents.add("InformationGatheringPattern");
     baseScore += 15;
@@ -77,7 +139,6 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
   // ---------------------------------------------------------
   // CONCEPT: Social Engineering Pattern (Urgency/Scarcity)
   // ---------------------------------------------------------
-  const hasUrgency = /(segera|sekarang|hari ini|terbatas|hangus|diblokir|kadaluarsa|sebelum|waktu|batas waktu|cepat)/.test(text);
   if (hasUrgency) {
     intents.add("SocialEngineeringPattern");
     baseScore += 10;
@@ -89,12 +150,25 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
   // ---------------------------------------------------------
   const hasPattern = (p: string) => intents.has(p);
 
-  if (hasPattern("AuthorityPattern") && hasPattern("RewardPattern") && hasPattern("ActionPattern") && hasPattern("InformationGatheringPattern")) {
+  if (
+    hasPattern("AuthorityPattern") &&
+    hasPattern("RewardPattern") &&
+    hasPattern("ActionPattern") &&
+    hasPattern("InformationGatheringPattern")
+  ) {
     comboScore += 35;
-    patterns.push("[SANGAT BERBAHAYA] Otoritas Palsu + Iming Hadiah + Desakan Aksi + Curi Data");
-  } else if (hasPattern("AuthorityPattern") && hasPattern("RewardPattern") && hasPattern("ActionPattern")) {
+    patterns.push(
+      "[SANGAT BERBAHAYA] Otoritas Palsu + Iming Hadiah + Desakan Aksi + Curi Data"
+    );
+  } else if (
+    hasPattern("AuthorityPattern") &&
+    hasPattern("RewardPattern") &&
+    hasPattern("ActionPattern")
+  ) {
     comboScore += 25;
-    patterns.push("[BERBAHAYA] Otoritas Palsu + Iming Hadiah + Desakan Aksi");
+    patterns.push(
+      "[BERBAHAYA] Otoritas Palsu + Iming Hadiah + Desakan Aksi"
+    );
   } else if (hasPattern("AuthorityPattern") && hasPattern("RewardPattern")) {
     comboScore += 15;
     patterns.push("Pola Umum Penipuan: Otoritas Palsu + Iming Hadiah");
@@ -103,8 +177,25 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
     patterns.push("Pola Umum Penipuan: Iming Hadiah + Desakan Aksi");
   }
 
+  // Combo: Exclusivity / Investment + Urgency / Scarcity + Group Join / Click
+  const hasExclusivityOrInvestment =
+    hasSelection || hasPattern("InvestmentPattern");
+  if (
+    hasExclusivityOrInvestment &&
+    hasPattern("SocialEngineeringPattern") &&
+    hasGroupJoinOrClick
+  ) {
+    comboScore += 30;
+    patterns.push(
+      "[BERBAHAYA] Modus Investasi/Eksklusivitas + Urgensi Kelangkaan + Ajakan Gabung/Klik"
+    );
+  }
+
   // Additional standalone combo: Urgency + Info Gathering
-  if (hasPattern("SocialEngineeringPattern") && hasPattern("InformationGatheringPattern")) {
+  if (
+    hasPattern("SocialEngineeringPattern") &&
+    hasPattern("InformationGatheringPattern")
+  ) {
     comboScore += 20;
     patterns.push("[BERBAHAYA] Urgensi + Permintaan Data Sensitif");
   }
@@ -113,6 +204,6 @@ export function detectBehavioralPatterns(rawText: string): BehavioralResult {
 
   return {
     score: finalScore,
-    patterns
+    patterns,
   };
 }

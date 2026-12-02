@@ -1,8 +1,7 @@
-import { getScoreColor, getScoreLabel } from "@/lib/utils";
+import { getScoreLabel } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { ShieldAlert, ShieldCheck, AlertTriangle, CheckCircle2, Info, AlertOctagon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import AnimatedScore from "./AnimatedScore";
 
 interface ScoreResultProps {
   score: number;
@@ -12,15 +11,13 @@ interface ScoreResultProps {
   urlDetails?: string[];
   contentDetails?: string[];
   isMock?: boolean;
-  extractedFeatures?: Record<string, any>;
+  extractedFeatures?: Record<string, unknown>;
 }
 
 export default function ScoreResult({ score, category, analysis, details, urlDetails, contentDetails, isMock, extractedFeatures }: ScoreResultProps) {
   const isSafe = score <= 30;
   const isWarning = score > 30 && score <= 70;
-  const isDanger = score > 70;
 
-  const colorClass = getScoreColor(score);
   const label = category || getScoreLabel(score);
   
   const containerRef = useRef<HTMLDivElement>(null);
@@ -69,7 +66,7 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
     return "Tinggalkan segera. Indikasi kuat penipuan atau ancaman keamanan siber terdeteksi.";
   };
 
-  const renderDetailItem = (detail: string, itemIconColor: string, isItemSafe: boolean) => {
+  const renderDetailItem = (detail: string) => {
     const match = detail.match(/^\[(.*?)\]\s*(.*)$/);
     if (match) {
       const badgeText = match[1];
@@ -88,11 +85,11 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
       }
       
       return (
-        <div className="flex flex-col gap-1.5 w-full">
+        <div className="flex flex-col gap-1.5 w-full min-w-0">
           <span className={`text-[10px] font-bold px-2 py-0.5 rounded w-fit border uppercase tracking-wider ${badgeColor}`}>
             {badgeText}
           </span>
-          <span className="text-neutral-700 dark:text-neutral-300 text-sm leading-relaxed transition-colors duration-300">
+          <span className="text-neutral-700 dark:text-neutral-300 text-sm leading-relaxed break-words [overflow-wrap:anywhere] transition-colors duration-300">
             {restText}
           </span>
         </div>
@@ -100,7 +97,7 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
     }
     
     return (
-      <span className="text-neutral-700 dark:text-neutral-300 text-sm leading-relaxed transition-colors duration-300">
+      <span className="text-neutral-700 dark:text-neutral-300 text-sm leading-relaxed min-w-0 flex-1 break-words [overflow-wrap:anywhere] transition-colors duration-300">
         {detail}
       </span>
     );
@@ -161,7 +158,18 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
       </div>
       
       {/* Body section */}
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
+        {analysis && urlDetails && (
+          <div className="mb-6 bg-neutral-50 dark:bg-[rgba(255,255,255,0.03)] p-4 rounded-lg border border-neutral-200 dark:border-[rgba(255,255,255,0.08)]">
+            <h4 className="flex items-center gap-2 text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-2 uppercase tracking-wide transition-colors duration-300">
+              <Info className="w-4 h-4 shrink-0" /> Ringkasan Analisis
+            </h4>
+            <p className="text-neutral-700 dark:text-neutral-300 text-sm leading-relaxed break-words [overflow-wrap:anywhere] transition-colors duration-300">
+              {analysis}
+            </p>
+          </div>
+        )}
+
         {urlDetails && urlDetails.length > 0 && (
           <div className="mb-6">
             <h4 className="flex items-center gap-2 text-sm font-semibold text-neutral-500 dark:text-neutral-400 mb-3 uppercase tracking-wide transition-colors duration-300">
@@ -175,7 +183,7 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
                   className="flex items-start gap-3 bg-neutral-50 dark:bg-[rgba(255,255,255,0.03)] p-3 rounded-lg border border-neutral-200 dark:border-[rgba(255,255,255,0.08)] transition-all duration-300 hover:shadow-md dark:hover:bg-[rgba(255,255,255,0.05)]"
                 >
                   {isSafe ? <CheckCircle2 className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} /> : <AlertOctagon className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} />}
-                  {renderDetailItem(detail, iconColor, isSafe)}
+                  {renderDetailItem(detail)}
                 </motion.li>
               ))}
             </ul>
@@ -195,7 +203,7 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
                   className="flex items-start gap-3 bg-neutral-50 dark:bg-[rgba(255,255,255,0.03)] p-3 rounded-lg border border-neutral-200 dark:border-[rgba(255,255,255,0.08)] transition-all duration-300 hover:shadow-md dark:hover:bg-[rgba(255,255,255,0.05)]"
                 >
                   {isSafe ? <CheckCircle2 className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} /> : <AlertOctagon className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} />}
-                  {renderDetailItem(detail, iconColor, isSafe)}
+                  {renderDetailItem(detail)}
                 </motion.li>
               ))}
             </ul>
@@ -221,7 +229,7 @@ export default function ScoreResult({ score, category, analysis, details, urlDet
                     ) : (
                       <AlertOctagon className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} />
                     )}
-                    {renderDetailItem(detail, iconColor, isSafe)}
+                    {renderDetailItem(detail)}
                   </motion.li>
                 ))}
               </ul>

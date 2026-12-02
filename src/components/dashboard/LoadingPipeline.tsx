@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { CheckCircle2, Loader2, Circle } from "lucide-react";
 
 interface LoadingPipelineProps {
@@ -8,7 +8,11 @@ interface LoadingPipelineProps {
   onFinish?: () => void;
 }
 
-export default function LoadingPipeline({ steps, isComplete, onFinish }: LoadingPipelineProps) {
+export default function LoadingPipeline({
+  steps,
+  isComplete,
+  onFinish,
+}: LoadingPipelineProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const onFinishRef = useRef(onFinish);
 
@@ -17,29 +21,17 @@ export default function LoadingPipeline({ steps, isComplete, onFinish }: Loading
   }, [onFinish]);
 
   useEffect(() => {
-    // Reset when isComplete goes from true to false (new analysis)
-    if (!isComplete && currentStep === steps.length) {
-      setCurrentStep(0);
-    }
-  }, [isComplete, steps.length, currentStep]);
-
-  useEffect(() => {
     if (isComplete) {
-      // Smoothly jump to end if completed early
-      setCurrentStep(steps.length);
-      // Notify parent after a short delay to allow the checkmarks to appear
       const finishTimer = setTimeout(() => {
         if (onFinishRef.current) onFinishRef.current();
-      }, 800);
+      }, 650);
       return () => clearTimeout(finishTimer);
     }
 
-    // Typical loading takes around 2-3 seconds total
     const stepDuration = 2500 / Math.max(1, steps.length - 1);
-    
+
     const timer = setInterval(() => {
       setCurrentStep((prev) => {
-        // Stay on the last step until isComplete becomes true
         if (prev >= steps.length - 1) {
           clearInterval(timer);
           return steps.length - 1;
@@ -51,8 +43,10 @@ export default function LoadingPipeline({ steps, isComplete, onFinish }: Loading
     return () => clearInterval(timer);
   }, [isComplete, steps.length]);
 
+  const effectiveStep = isComplete ? steps.length : currentStep;
+
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.98 }}
@@ -60,9 +54,9 @@ export default function LoadingPipeline({ steps, isComplete, onFinish }: Loading
     >
       <div className="space-y-5 max-w-md mx-auto">
         {steps.map((step, index) => {
-          const isActive = index === currentStep && !isComplete;
-          const isDone = index < currentStep || isComplete;
-          const isPending = index > currentStep && !isComplete;
+          const isActive = index === effectiveStep && !isComplete;
+          const isDone = index < effectiveStep || isComplete;
+          const isPending = index > effectiveStep && !isComplete;
 
           return (
             <motion.div
@@ -74,7 +68,10 @@ export default function LoadingPipeline({ steps, isComplete, onFinish }: Loading
             >
               <div className="shrink-0 flex items-center justify-center w-6 h-6">
                 {isDone ? (
-                  <motion.div initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
+                  <motion.div
+                    initial={{ scale: 0.5, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                  >
                     <CheckCircle2 className="w-5 h-5 text-cyber-green" />
                   </motion.div>
                 ) : isActive ? (

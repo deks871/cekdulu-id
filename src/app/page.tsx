@@ -21,6 +21,23 @@ import {
   BrainCircuit
 } from "lucide-react";
 
+interface PhoneMockupProps {
+  wrapperClass: string;
+  phoneClass: string;
+  title: string;
+  data: string;
+  riskScore: string;
+  colorClasses: string;
+  textClasses: string;
+  listClasses: string;
+  issues: string[];
+  icon: React.ComponentType<{ className?: string }>;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  isHovered: boolean;
+  isOtherHovered: boolean;
+}
+
 const PhoneMockup = ({
   wrapperClass,
   phoneClass,
@@ -36,7 +53,7 @@ const PhoneMockup = ({
   onMouseLeave,
   isHovered,
   isOtherHovered
-}: any) => (
+}: PhoneMockupProps) => (
   <div
     className={`absolute transition-all duration-500 ease-out cursor-pointer ${wrapperClass} ${isHovered ? '!z-50' : ''} ${isOtherHovered ? 'opacity-40 blur-[2px]' : ''}`}
     onMouseEnter={onMouseEnter}
@@ -218,23 +235,23 @@ export default function Home() {
             {[
               {
                 icon: <ShieldAlert className="w-7 h-7 text-cyber-green" />,
-                title: "Phishing URLs",
-                desc: "Deteksi tautan palsu, domain typosquatting, dan situs yang dirancang untuk mencuri data pribadi atau kredensial perbankan Anda."
+                title: "URL Checker",
+                desc: "Deteksi typosquatting, homoglyph/punycode, subdomain spoofing, umur domain RDAP, Google Safe Browsing, dan analisis konten halaman."
               },
               {
                 icon: <MessageSquareWarning className="w-7 h-7 text-cyber-green" />,
-                title: "Scam Chats",
-                desc: "Analisis heuristik pada pola teks pesan manipulatif berkedok undian berhadiah, lowongan kerja palsu, atau peringatan akun."
+                title: "Chat Analyzer",
+                desc: "Deteksi pola penipuan 3-layer (Rule Engine + Behavioral Pattern + Gemini AI) untuk modus undian, CS palsu, hingga investasi bodong."
               },
               {
                 icon: <ReceiptText className="w-7 h-7 text-cyber-green" />,
-                title: "Bukti Transfer Palsu",
-                desc: "Verifikasi integritas gambar untuk mendeteksi struk pembayaran hasil editan yang sering digunakan dalam penipuan jual-beli online."
+                title: "Screenshot & Struk Forensics",
+                desc: "OCR + analisis visual AI untuk membaca teks percakapan sekaligus mendeteksi indikasi editan atau manipulasi pada bukti transfer/struk."
               },
               {
                 icon: <UserX className="w-7 h-7 text-cyber-green" />,
                 title: "Social Engineering",
-                desc: "Identifikasi taktik manipulasi psikologis, rekayasa sosial, dan urgensi palsu yang memaksa korban untuk segera bertindak."
+                desc: "Identifikasi taktik manipulasi psikologis, penyamaran otoritas, dan urgensi palsu yang memaksa korban segera bertindak."
               }
             ].map((feature, i) => (
               <motion.div
@@ -316,18 +333,18 @@ export default function Home() {
             {[
               {
                 icon: <ScanText className="w-8 h-8 text-cyber-green" />,
-                title: "Deteksi Teks Gambar",
-                desc: "Sistem dapat membaca tulisan dari foto atau screenshot yang Anda unggah. Kami otomatis mencari kata-kata manipulatif atau melihat apakah format struk pembayaran terlihat wajar."
+                title: "Screenshot & Struk Forensics",
+                desc: "Menggabungkan ekstraksi teks OCR dan analisis visual AI multimodal untuk memeriksa kejanggalan font, perataan, dan artefak editan pada bukti transfer maupun screenshot chat."
               },
               {
                 icon: <Link2 className="w-8 h-8 text-cyber-green" />,
-                title: "Pemeriksaan Tautan",
-                desc: "Kami memeriksa nama website untuk melihat apakah tautan tersebut meniru situs asli (seperti klikbca palsu) atau sudah dilaporkan sebagai situs berbahaya."
+                title: "Hybrid URL Checker",
+                desc: "Mengecek typosquatting, homoglyph/punycode, subdomain spoofing, umur domain via RDAP, Google Safe Browsing, serta analisis konten halaman secara aman."
               },
               {
                 icon: <BrainCircuit className="w-8 h-8 text-cyber-green" />,
-                title: "Analisis Pola Penipuan",
-                desc: "Sistem mengevaluasi gaya bahasa dan ciri khas penipuan, seperti nada mendesak, tawaran hadiah tidak masuk akal, atau permintaan transfer tiba-tiba."
+                title: "Chat Analyzer 3-Layer",
+                desc: "Mengombinasikan Rule Engine, Behavioral Pattern Engine, dan validasi kontekstual Gemini AI untuk membedakan chat normal dari modus penipuan."
               }
             ].map((method, i) => (
               <motion.div
