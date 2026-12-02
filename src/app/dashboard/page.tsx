@@ -20,7 +20,7 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="min-h-screen py-10 sm:py-12 px-4 relative overflow-x-hidden">
+    <div className="min-h-screen pt-24 sm:pt-28 pb-12 px-4 relative overflow-x-hidden">
       <div className="absolute top-20 left-1/2 -translate-x-1/2 sm:left-20 sm:translate-x-0 w-[300px] sm:w-[400px] h-[300px] sm:h-[400px] bg-emerald-500/10 rounded-full blur-[100px] -z-10 pointer-events-none"></div>
       
       <div className="max-w-4xl mx-auto">

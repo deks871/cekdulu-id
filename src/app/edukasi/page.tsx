@@ -32,7 +32,7 @@ export default function Edukasi() {
   ];
 
   return (
-    <div className="min-h-screen py-16 px-4">
+    <div className="min-h-screen pt-24 sm:pt-28 pb-16 px-4">
       <div className="max-w-4xl mx-auto">
         <div className="text-center mb-16">
           <h1 className="text-4xl font-bold font-outfit text-slate-900 dark:text-white mb-4 transition-colors duration-300">Edukasi <span className="text-cyber-green">Anti-Scam</span></h1>

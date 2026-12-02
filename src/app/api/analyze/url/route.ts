@@ -39,18 +39,24 @@ function isShortlink(url: string): boolean {
 async function resolveRedirectSafely(
   initialUrl: string,
   maxHops = 5
-): Promise<{ finalUrl: string; blockedReason?: string }> {
+): Promise<{ finalUrl: string; dnsResolved: boolean; blockedReason?: string }> {
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop < maxHops; hop++) {
+    let safetyCheck;
     try {
-      await assertSafeUrl(currentUrl);
+      safetyCheck = await assertSafeUrl(currentUrl);
     } catch (err) {
       return {
         finalUrl: currentUrl,
+        dnsResolved: false,
         blockedReason:
           err instanceof Error ? err.message : "URL tujuan redirect diblokir.",
       };
+    }
+
+    if (!safetyCheck.dnsResolved) {
+      return { finalUrl: currentUrl, dnsResolved: false };
     }
 
     try {
@@ -71,13 +77,13 @@ async function resolveRedirectSafely(
         continue;
       }
 
-      return { finalUrl: currentUrl };
+      return { finalUrl: currentUrl, dnsResolved: true };
     } catch {
-      return { finalUrl: currentUrl };
+      return { finalUrl: currentUrl, dnsResolved: true };
     }
   }
 
-  return { finalUrl: currentUrl };
+  return { finalUrl: currentUrl, dnsResolved: true };
 }
 
 async function checkGoogleSafeBrowsing(url: string): Promise<boolean | null> {
@@ -163,33 +169,41 @@ export async function POST(req: NextRequest) {
         : `https://${rawUrl}`;
 
     // Validate initial URL against SSRF before any network operation
+    let initialSafety;
     try {
-      await assertSafeUrl(urlToCheck);
+      initialSafety = await assertSafeUrl(urlToCheck);
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
         return NextResponse.json({ error: err.message }, { status: 400 });
       }
+      throw err;
     }
 
-    // 1. Resolve shortlinks / initial redirects safely
+    let dnsResolved = initialSafety.dnsResolved;
+
+    // 1. Resolve shortlinks / initial redirects safely (only if DNS resolved)
     let resolvedUrl = urlToCheck;
     let wasShortlink = isShortlink(urlToCheck);
 
-    const redirectCheck = await resolveRedirectSafely(urlToCheck);
-    if (redirectCheck.blockedReason) {
-      return NextResponse.json(
-        { error: redirectCheck.blockedReason },
-        { status: 400 }
-      );
-    }
+    if (dnsResolved) {
+      const redirectCheck = await resolveRedirectSafely(urlToCheck);
+      if (redirectCheck.blockedReason) {
+        return NextResponse.json(
+          { error: redirectCheck.blockedReason },
+          { status: 400 }
+        );
+      }
 
-    if (redirectCheck.finalUrl !== urlToCheck) {
-      resolvedUrl = redirectCheck.finalUrl;
-      if (!wasShortlink) {
-        const origDomain = parseDomainInfo(urlToCheck).registrableDomain;
-        const destDomain = parseDomainInfo(resolvedUrl).registrableDomain;
-        if (origDomain !== destDomain) {
-          wasShortlink = true;
+      dnsResolved = redirectCheck.dnsResolved;
+
+      if (redirectCheck.finalUrl !== urlToCheck) {
+        resolvedUrl = redirectCheck.finalUrl;
+        if (!wasShortlink) {
+          const origDomain = parseDomainInfo(urlToCheck).registrableDomain;
+          const destDomain = parseDomainInfo(resolvedUrl).registrableDomain;
+          if (origDomain !== destDomain) {
+            wasShortlink = true;
+          }
         }
       }
     }
@@ -266,7 +280,7 @@ export async function POST(req: NextRequest) {
       console.error("Domain age check failed:", error);
     }
 
-    // 5. Live Content Fetch & Analysis (dengan SSRF protection + batas 512KB)
+    // 5. Live Content Fetch & Analysis (lewati live HTTP fetch jika DNS tidak aktif / belum terdaftar)
     let urlDetails = [...heuristic.reasons];
     let contentDetails: string[] = [];
     let contentScore = 0;
@@ -274,90 +288,108 @@ export async function POST(req: NextRequest) {
     let pageSummary: PageSummary | null = null;
     let fetchDiagnosticsData = null;
 
-    try {
-      const diagnostics = await fetchDiagnostic(resolvedUrl);
-      fetchDiagnosticsData = {
-        ...diagnostics,
-        html: diagnostics.html ? `[${diagnostics.html.length} chars]` : null,
-      };
-
-      if (diagnostics.isSsrfBlocked) {
-        return NextResponse.json(
-          { error: diagnostics.failureReason || "URL diblokir demi keamanan." },
-          { status: 400 }
-        );
-      }
-
-      // If GET request uncovered an external redirect that HEAD missed, re-evaluate finalUrl
-      let effectiveUrl = resolvedUrl;
-      if (diagnostics.finalUrl && diagnostics.finalUrl !== resolvedUrl) {
-        effectiveUrl = diagnostics.finalUrl;
-        const finalDomainInfo = parseDomainInfo(effectiveUrl);
-        if (
-          finalDomainInfo.registrableDomain &&
-          isOfficialOrTrustedDomain(finalDomainInfo.registrableDomain)
-        ) {
-          // Redirected cleanly to a verified official domain
-          return NextResponse.json({
-            score: 5,
-            label: "RELATIF AMAN" as RiskLabel,
-            riskLevel: "Rendah" as RiskLevel,
-            analysis: `Tautan mengalihkan ke domain resmi terpercaya (${finalDomainInfo.registrableDomain}).`,
-            details: [
-              `Pengalihan menuju domain resmi terpercaya: ${effectiveUrl}`,
-            ],
-            urlDetails: [
-              `Pengalihan menuju domain resmi terpercaya: ${effectiveUrl}`,
-            ],
-            contentDetails: [],
-            source: "trusted_redirect_whitelist",
-            resolvedUrl: effectiveUrl,
-          });
-        }
-        if (finalDomainInfo.registrableDomain !== domainInfo.registrableDomain) {
-          heuristic = analyzeUrl(effectiveUrl);
-          urlDetails = [
-            `Tautan melakukan pengalihan ke domain berbeda: ${effectiveUrl}`,
-            ...heuristic.reasons,
-          ];
-        }
-      }
-
-      if (diagnostics.html) {
-        const contentAnalysis = analyzeContent(diagnostics.html, {
-          isUntrustedDomain: !heuristic.isTrusted,
-          isNewDomain: domainAgeDays !== null && domainAgeDays < 30,
-          hasUrlRiskSignals: heuristic.score >= 25,
-        });
-        contentDetails = contentAnalysis.reasons;
-        contentScore = contentAnalysis.score;
-        pageSummary = contentAnalysis.summary;
-      }
-
-      if (diagnostics.hasSslError) {
-        uncertaintyPenalty += 15;
-        contentDetails.push(
-          `Masalah Keamanan SSL/TLS: Sertifikat situs tidak valid atau kadaluarsa (${diagnostics.sslErrorDetails}).`
-        );
-      }
-
-      // WAF / 403 / 429 protection on clean domains should NOT be punished as scam
-      if (diagnostics.isWafBlocked && !diagnostics.html) {
-        contentDetails.push(
-          `Situs membatasi pemindaian otomatis (proteksi anti-bot / WAF status ${diagnostics.statusCode}). Penilaian difokuskan pada struktur URL, reputasi, dan umur domain.`
-        );
-      } else if (diagnostics.status !== "SUCCESS" && !diagnostics.html) {
-        // Mild informational penalty only when connection completely fails (e.g. DNS not found / unreachable)
-        uncertaintyPenalty += 10;
-        contentDetails.push(
-          `Isi halaman tidak dapat diverifikasi langsung (${diagnostics.failureReason || "koneksi gagal"}).`
-        );
-      }
-    } catch {
+    if (!dnsResolved) {
       uncertaintyPenalty += 10;
       contentDetails.push(
-        "Sistem tidak dapat menjangkau halaman ini untuk memindai kontennya."
+        "Domain tidak terdaftar / tidak aktif di DNS (konten halaman tidak dapat diambil)."
       );
+      fetchDiagnosticsData = {
+        status: "FAILED",
+        statusCode: null,
+        finalUrl: resolvedUrl,
+        redirectCount: 0,
+        failureReason: "DNS_NOT_FOUND",
+        hasSslError: false,
+        sslErrorDetails: null,
+        isWafBlocked: false,
+        isSsrfBlocked: false,
+        contentType: null,
+        truncated: false,
+        html: null,
+      };
+    } else {
+      try {
+        const diagnostics = await fetchDiagnostic(resolvedUrl);
+        fetchDiagnosticsData = {
+          ...diagnostics,
+          html: diagnostics.html ? `[${diagnostics.html.length} chars]` : null,
+        };
+
+        if (diagnostics.isSsrfBlocked) {
+          return NextResponse.json(
+            { error: diagnostics.failureReason || "URL diblokir demi keamanan." },
+            { status: 400 }
+          );
+        }
+
+        // If GET request uncovered an external redirect that HEAD missed, re-evaluate finalUrl
+        let effectiveUrl = resolvedUrl;
+        if (diagnostics.finalUrl && diagnostics.finalUrl !== resolvedUrl) {
+          effectiveUrl = diagnostics.finalUrl;
+          const finalDomainInfo = parseDomainInfo(effectiveUrl);
+          if (
+            finalDomainInfo.registrableDomain &&
+            isOfficialOrTrustedDomain(finalDomainInfo.registrableDomain)
+          ) {
+            return NextResponse.json({
+              score: 5,
+              label: "RELATIF AMAN" as RiskLabel,
+              riskLevel: "Rendah" as RiskLevel,
+              analysis: `Tautan mengalihkan ke domain resmi terpercaya (${finalDomainInfo.registrableDomain}).`,
+              details: [
+                `Pengalihan menuju domain resmi terpercaya: ${effectiveUrl}`,
+              ],
+              urlDetails: [
+                `Pengalihan menuju domain resmi terpercaya: ${effectiveUrl}`,
+              ],
+              contentDetails: [],
+              source: "trusted_redirect_whitelist",
+              resolvedUrl: effectiveUrl,
+            });
+          }
+          if (finalDomainInfo.registrableDomain !== domainInfo.registrableDomain) {
+            heuristic = analyzeUrl(effectiveUrl);
+            urlDetails = [
+              `Tautan melakukan pengalihan ke domain berbeda: ${effectiveUrl}`,
+              ...heuristic.reasons,
+            ];
+          }
+        }
+
+        if (diagnostics.html) {
+          const contentAnalysis = analyzeContent(diagnostics.html, {
+            isUntrustedDomain: !heuristic.isTrusted,
+            isNewDomain: domainAgeDays !== null && domainAgeDays < 30,
+            hasUrlRiskSignals: heuristic.score >= 25,
+          });
+          contentDetails = contentAnalysis.reasons;
+          contentScore = contentAnalysis.score;
+          pageSummary = contentAnalysis.summary;
+        }
+
+        if (diagnostics.hasSslError) {
+          uncertaintyPenalty += 15;
+          contentDetails.push(
+            `Masalah Keamanan SSL/TLS: Sertifikat situs tidak valid atau kadaluarsa (${diagnostics.sslErrorDetails}).`
+          );
+        }
+
+        if (diagnostics.isWafBlocked && !diagnostics.html) {
+          contentDetails.push(
+            `Situs membatasi pemindaian otomatis (proteksi anti-bot / WAF status ${diagnostics.statusCode}). Penilaian difokuskan pada struktur URL, reputasi, dan umur domain.`
+          );
+        } else if (diagnostics.status !== "SUCCESS" && !diagnostics.html) {
+          uncertaintyPenalty += 10;
+          contentDetails.push(
+            `Isi halaman tidak dapat diverifikasi langsung (${diagnostics.failureReason || "koneksi gagal"}).`
+          );
+        }
+      } catch {
+        uncertaintyPenalty += 10;
+        contentDetails.push(
+          "Sistem tidak dapat menjangkau halaman ini untuk memindai kontennya."
+        );
+      }
     }
 
     // 6. Combine heuristic signals

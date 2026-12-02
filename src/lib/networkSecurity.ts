@@ -10,8 +10,10 @@ export class UnsafeUrlError extends Error {
 
 export interface SafeUrlResult {
   parsedUrl: URL;
-  validatedIp: string;
-  family: 4 | 6;
+  dnsResolved: boolean;
+  validatedIp: string | null;
+  family: 4 | 6 | null;
+  dnsErrorCode?: string;
 }
 
 const BLOCKED_HOSTNAMES = new Set([
@@ -139,6 +141,7 @@ export async function assertSafeUrl(targetUrl: string): Promise<SafeUrlResult> {
     }
     return {
       parsedUrl,
+      dnsResolved: true,
       validatedIp: rawHost,
       family: net.isIPv4(rawHost) ? 4 : 6,
     };
@@ -147,12 +150,29 @@ export async function assertSafeUrl(targetUrl: string): Promise<SafeUrlResult> {
   let records: dns.LookupAddress[];
   try {
     records = await dns.promises.lookup(rawHost, { all: true });
-  } catch {
-    throw new UnsafeUrlError("Domain tidak dapat ditemukan (DNS lookup gagal).");
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as NodeJS.ErrnoException).code)
+        : "ENOTFOUND";
+    // Domain tidak terdaftar / tidak aktif di DNS (bukan pelanggaran SSRF)
+    return {
+      parsedUrl,
+      dnsResolved: false,
+      validatedIp: null,
+      family: null,
+      dnsErrorCode: code,
+    };
   }
 
   if (!records || records.length === 0) {
-    throw new UnsafeUrlError("Domain tidak memiliki record DNS yang valid.");
+    return {
+      parsedUrl,
+      dnsResolved: false,
+      validatedIp: null,
+      family: null,
+      dnsErrorCode: "ENODATA",
+    };
   }
 
   for (const record of records) {
@@ -166,6 +186,7 @@ export async function assertSafeUrl(targetUrl: string): Promise<SafeUrlResult> {
   const preferred = records.find((r) => r.family === 4) || records[0];
   return {
     parsedUrl,
+    dnsResolved: true,
     validatedIp: preferred.address,
     family: preferred.family === 6 ? 6 : 4,
   };

@@ -2,7 +2,7 @@ import { ShieldCheck } from "lucide-react";
 
 export default function Tentang() {
   return (
-    <div className="min-h-screen py-16 px-4">
+    <div className="min-h-screen pt-24 sm:pt-28 pb-16 px-4">
       <div className="max-w-3xl mx-auto glass-card p-8 md:p-12">
         <div className="flex justify-center mb-8">
           <ShieldCheck className="w-20 h-20 text-cyber-green" />

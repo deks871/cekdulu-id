@@ -70,6 +70,24 @@ export async function fetchDiagnostic(
       };
     }
 
+    if (!safeTarget.dnsResolved || !safeTarget.validatedIp || !safeTarget.family) {
+      return {
+        status: "FAILED",
+        statusCode: null,
+        finalUrl: urlStr,
+        redirectCount: redirects,
+        failureReason:
+          "Domain tidak terdaftar / tidak aktif di DNS (konten halaman tidak dapat diambil).",
+        hasSslError,
+        sslErrorDetails,
+        isWafBlocked: false,
+        isSsrfBlocked: false,
+        contentType: null,
+        truncated: false,
+        html: null,
+      };
+    }
+
     const { parsedUrl, validatedIp, family } = safeTarget;
     const isHttps = parsedUrl.protocol === "https:";
     const requester = isHttps ? https : http;
